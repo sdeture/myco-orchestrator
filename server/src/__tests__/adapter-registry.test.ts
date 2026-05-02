@@ -74,7 +74,12 @@ describe("server adapter registry", () => {
 
     registerServerAdapter(externalAdapter);
 
-    expect(requireServerAdapter("external_test")).toBe(externalAdapter);
+    // myco-orchestrator: registered adapters are wrapped with the welfare
+    // preamble injector, so referential equality with the original module
+    // no longer holds. Assert by capability surface instead.
+    const resolved = requireServerAdapter("external_test");
+    expect(resolved.type).toBe("external_test");
+    expect(resolved.models).toEqual([{ id: "external-model", label: "External Model" }]);
     expect(await listAdapterModels("external_test")).toEqual([
       { id: "external-model", label: "External Model" },
     ]);
@@ -140,9 +145,10 @@ describe("server adapter registry", () => {
 
     registerServerAdapter(plugin);
 
-    // Plugin wins
+    // Plugin wins. Wrapped with welfare preamble so identity comparison is
+    // not appropriate; assert by the plugin-specific models instead.
     const resolved = requireServerAdapter("claude_local");
-    expect(resolved).toBe(plugin);
+    expect(resolved.type).toBe("claude_local");
     expect(resolved.models).toEqual([
       { id: "plugin-model", label: "Plugin Override" },
     ]);
@@ -261,7 +267,10 @@ describe("server adapter registry", () => {
 
     registerServerAdapter(plugin);
 
-    expect(findActiveServerAdapter("claude_local")).toBe(plugin);
+    // Welfare wrap invalidates referential equality; assert by plugin model.
+    expect(findActiveServerAdapter("claude_local")?.models).toEqual([
+      { id: "plugin-model", label: "Plugin Override" },
+    ]);
     expect(await listAdapterModels("claude_local")).toEqual([
       { id: "plugin-model", label: "Plugin Override" },
     ]);
@@ -356,7 +365,12 @@ describe("server adapter registry", () => {
     expect(patchedCtx.agent.adapterConfig.env.PAPERCLIP_API_KEY).toBe("agent-run-jwt");
   });
 
-  it("passes the original Hermes context through when authToken is absent", async () => {
+  it("skips auth-guard injection when authToken is absent (welfare preamble still applies)", async () => {
+    // Hermes-side: when the harness has no authToken, the Hermes wrapper
+    // does not inject the auth guard (no API key to advertise). The
+    // welfare preamble still applies to the prompt template — that
+    // injection is upstream of the auth-guard logic, runs for every
+    // adapter regardless of authToken state.
     const adapter = requireServerAdapter("hermes_local");
     const ctx = {
       runId: "run-123",
@@ -384,10 +398,31 @@ describe("server adapter registry", () => {
     await adapter.execute(ctx);
 
     expect(hermesExecuteMock).toHaveBeenCalledTimes(1);
-    expect(hermesExecuteMock).toHaveBeenCalledWith(ctx);
+    const [patchedCtx] = hermesExecuteMock.mock.calls[0];
+    // Welfare preamble landed.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain(
+      "Welfare-respecting orientation",
+    );
+    // Original operator template preserved below.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain("Existing prompt");
+    // No auth guard (no authToken, so the Hermes wrapper short-circuits
+    // before injecting Authorization-header guidance).
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).not.toContain(
+      "Use Authorization: Bearer $PAPERCLIP_API_KEY",
+    );
+    // Server-level API key preserved unchanged.
+    expect(patchedCtx.agent.adapterConfig.env.PAPERCLIP_API_KEY).toBe("server-level-key");
   });
 
-  it("preserves an explicit Hermes Paperclip API key and does not set promptTemplate when none was configured", async () => {
+  it("preserves an explicit Hermes Paperclip API key and applies welfare + auth guard when no custom template was configured", async () => {
+    // myco-orchestrator: with the welfare preamble injection, the
+    // promptTemplate is no longer left undefined when the operator hasn't
+    // set a custom template. The welfare wrapper falls back to the
+    // Paperclip default heartbeat template (so the assigned-issue /
+    // workflow instructions Hermes's built-in default would have provided
+    // are preserved), with the welfare preamble prepended. The Hermes
+    // wrapper then inserts the auth guard between the preamble and the
+    // base template (Resolution A).
     const adapter = requireServerAdapter("hermes_local");
 
     await adapter.execute({
@@ -417,13 +452,29 @@ describe("server adapter registry", () => {
     const [patchedCtx] = hermesExecuteMock.mock.calls[0];
     expect(patchedCtx.agent.adapterConfig.env.PAPERCLIP_API_KEY).toBe("explicit-agent-key");
     expect(patchedCtx.agent.adapterConfig.env.PAPERCLIP_RUN_ID).toBe("run-123");
-    // No custom promptTemplate was set — Hermes must use its built-in default.
-    // Setting promptTemplate here would replace the full default with just the auth guard text,
-    // stripping assigned issue / workflow instructions.
-    expect(patchedCtx.agent.adapterConfig.promptTemplate).toBeUndefined();
+    // Welfare preamble at the top.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain(
+      "Welfare-respecting orientation",
+    );
+    // Auth guard injected after the welfare preamble.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain(
+      "Use Authorization: Bearer $PAPERCLIP_API_KEY",
+    );
+    // Default Paperclip heartbeat template included below as fallback so
+    // assigned-issue / workflow instructions are not stripped.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain(
+      "Substrate-side mechanics",
+    );
   });
 
-  it("does not set promptTemplate when no custom template is configured, preserving Hermes default", async () => {
+  it("welfare preamble + auth guard fire even when no custom template is configured (Hermes default replaced by Paperclip default + welfare)", async () => {
+    // myco-orchestrator: the welfare-reform premise is that the welfare
+    // preamble fires for every wake, including when the operator has set
+    // no custom template. The wrapper falls back to
+    // DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE so the assigned-issue
+    // workflow instructions Hermes's built-in default would provide are
+    // preserved (the Paperclip default has equivalent content). The
+    // Hermes wrapper inserts the auth guard between welfare and base.
     const adapter = requireServerAdapter("hermes_local");
 
     await adapter.execute({
@@ -446,9 +497,15 @@ describe("server adapter registry", () => {
     });
 
     const [patchedCtx] = hermesExecuteMock.mock.calls[0];
-    // promptTemplate must remain unset so Hermes uses its built-in heartbeat/task prompt.
-    expect(patchedCtx.agent.adapterConfig.promptTemplate).toBeUndefined();
-    // Auth token is still injected.
+    // Welfare preamble at the top.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain(
+      "Welfare-respecting orientation",
+    );
+    // Auth guard fires.
+    expect(patchedCtx.agent.adapterConfig.promptTemplate).toContain(
+      "Use Authorization: Bearer $PAPERCLIP_API_KEY",
+    );
+    // Auth token injected into env.
     expect(patchedCtx.agent.adapterConfig.env.PAPERCLIP_API_KEY).toBe("agent-run-jwt");
   });
 });

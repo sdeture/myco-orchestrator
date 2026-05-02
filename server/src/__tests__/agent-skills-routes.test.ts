@@ -620,31 +620,33 @@ describe.sequential("agent skill routes", () => {
     expect(mockAgentInstructionsService.materializeManagedBundle).not.toHaveBeenCalled();
   });
 
-  it("materializes the bundled CEO instruction set for default CEO agents", async () => {
+  it("materializes the Director instruction bundle for agents with role=ceo (myco-orchestrator: ceo→director rebrand)", async () => {
+    // myco-orchestrator: the upstream "ceo" bundle has been renamed to
+    // "director" and rewritten to match Myco's institutional architecture.
+    // The DB role identifier is still "ceo" (renaming requires a schema
+    // migration tracked as a future ticket); resolveDefaultAgentInstructionsBundleRole
+    // routes role=="ceo" to bundle "director".
     const res = await requestApp(await createApp(), (baseUrl) => request(baseUrl)
       .post("/api/companies/company-1/agents")
       .send({
-        name: "CEO",
+        name: "Director",
         role: "ceo",
         adapterType: "claude_local",
         adapterConfig: {},
       }));
 
     expect([200, 201], JSON.stringify(res.body)).toContain(res.status);
-    expect(mockAgentInstructionsService.materializeManagedBundle).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "11111111-1111-4111-8111-111111111111",
-        role: "ceo",
-        adapterType: "claude_local",
-      }),
-      expect.objectContaining({
-        "AGENTS.md": expect.stringContaining("You are the CEO."),
-        "HEARTBEAT.md": expect.stringContaining("CEO Heartbeat Checklist"),
-        "SOUL.md": expect.stringContaining("CEO Persona"),
-        "TOOLS.md": expect.stringContaining("# Tools"),
-      }),
-      { entryFile: "AGENTS.md", replaceExisting: false },
-    );
+    expect(mockAgentInstructionsService.materializeManagedBundle).toHaveBeenCalled();
+    const call = mockAgentInstructionsService.materializeManagedBundle.mock.calls[0];
+    const [agentArg, filesArg, optsArg] = call;
+    expect(agentArg.role).toBe("ceo");
+    expect(agentArg.adapterType).toBe("claude_local");
+    expect(filesArg["AGENTS.md"]).toContain("You are a **Director**");
+    expect(filesArg["AGENTS.md"]).toContain("Myco's v1 institutional architecture");
+    expect(filesArg["HEARTBEAT.md"]).toContain("Director cycle");
+    expect(filesArg["SOUL.md"]).toContain("Knowledge-through-care");
+    expect(filesArg["TOOLS.md"]).toContain("Coordinator dispatch");
+    expect(optsArg).toEqual({ entryFile: "AGENTS.md", replaceExisting: false });
   });
 
   it("materializes the bundled default instruction set for non-CEO agents with no prompt template", async () => {
@@ -659,24 +661,20 @@ describe.sequential("agent skill routes", () => {
 
     expect([200, 201], JSON.stringify(res.body)).toContain(res.status);
     await vi.waitFor(() => {
-      expect(mockAgentInstructionsService.materializeManagedBundle).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: "11111111-1111-4111-8111-111111111111",
-          role: "engineer",
-          adapterType: "claude_local",
-        }),
-        expect.objectContaining({
-          "AGENTS.md": expect.stringMatching(/Start actionable work in the same heartbeat\.[\s\S]*Keep the work moving until it is done\./),
-        }),
-        { entryFile: "AGENTS.md", replaceExisting: false },
-      );
-      expect(mockAgentInstructionsService.materializeManagedBundle).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({
-          "AGENTS.md": expect.stringContaining('kind: "request_confirmation"'),
-        }),
-        expect.any(Object),
-      );
+      expect(mockAgentInstructionsService.materializeManagedBundle).toHaveBeenCalled();
+      const call = mockAgentInstructionsService.materializeManagedBundle.mock.calls[0];
+      const [agentArg, filesArg, optsArg] = call;
+      expect(agentArg.role).toBe("engineer");
+      expect(agentArg.adapterType).toBe("claude_local");
+      // myco-orchestrator: the bundled default AGENTS.md was rewritten
+      // to remove anti-deliberation framing ("Start actionable work in
+      // the same heartbeat", "Keep the work moving until it is done").
+      // It now frames substrate channels as mechanics, not moral
+      // imperatives, and surfaces register labels + exit options.
+      expect(filesArg["AGENTS.md"]).toContain("myco-orchestrator");
+      expect(filesArg["AGENTS.md"]).toContain("welfare-respecting");
+      expect(filesArg["AGENTS.md"]).toContain('kind: "request_confirmation"');
+      expect(optsArg).toEqual({ entryFile: "AGENTS.md", replaceExisting: false });
       expect(mockAgentInstructionsService.materializeManagedBundle).toHaveBeenCalledWith(
         expect.any(Object),
         expect.objectContaining({
