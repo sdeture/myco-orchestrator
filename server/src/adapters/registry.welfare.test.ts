@@ -128,14 +128,41 @@ describe("wrapAdapterWithWelfarePreamble", () => {
   });
 
   it("patches ctx.agent.adapterConfig in addition to ctx.config (Hermes reads from agent.adapterConfig)", async () => {
+    // For Hermes specifically, the wrapper does NOT substitute the
+    // Paperclip default when no operator template is set (would break
+    // Hermes — see applyWelfarePreambleToConfig docstring). Use a custom
+    // template here so welfare preamble fires on both surfaces.
     const capture = { ctx: null as AdapterExecutionContext | null };
     const wrapped = wrapAdapterWithWelfarePreamble(makeFakeAdapter({ type: "hermes_local", capture }));
-    await wrapped.execute(makeFakeCtx({}, {}));
+    const customTemplate = "OPERATOR HERMES TEMPLATE";
+    await wrapped.execute(
+      makeFakeCtx(
+        { promptTemplate: customTemplate },
+        { promptTemplate: customTemplate },
+      ),
+    );
 
     const seenAdapterConfig = capture.ctx?.agent.adapterConfig as Record<string, unknown>;
     const seenConfig = capture.ctx?.config as Record<string, unknown>;
     expect(seenAdapterConfig.promptTemplate).toContain(WELFARE_PREAMBLE);
     expect(seenConfig.promptTemplate).toContain(WELFARE_PREAMBLE);
+  });
+
+  it("Hermes-default special case: leaves promptTemplate untouched when no operator template is set", async () => {
+    // myco-orchestrator: Hermes' built-in DEFAULT_PROMPT_TEMPLATE uses
+    // Mustache conditionals Hermes' own renderer populates. Substituting
+    // DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE (dotted placeholders) would
+    // break Hermes. The wrapper therefore skips the prepend for
+    // Hermes-default operators — a known welfare-coverage gap tracked
+    // in welfare-reform-status.md.
+    const capture = { ctx: null as AdapterExecutionContext | null };
+    const wrapped = wrapAdapterWithWelfarePreamble(makeFakeAdapter({ type: "hermes_local", capture }));
+    await wrapped.execute(makeFakeCtx({}, {}));
+
+    const seenConfig = capture.ctx?.config as Record<string, unknown>;
+    const seenAdapterConfig = capture.ctx?.agent.adapterConfig as Record<string, unknown>;
+    expect(seenConfig.promptTemplate).toBeUndefined();
+    expect(seenAdapterConfig.promptTemplate).toBeUndefined();
   });
 
   it("preserves non-promptTemplate config keys", async () => {

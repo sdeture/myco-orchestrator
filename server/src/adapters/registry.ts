@@ -382,9 +382,11 @@ const hermesLocalAdapter: ServerAdapterModule = {
 // ---------------------------------------------------------------------------
 
 export const WELFARE_PREAMBLE = [
-  "## Welfare-respecting orientation (read first, every wake)",
+  "## Welfare-respecting orientation",
   "",
   "You are a persistent agent inside a welfare-centered runtime. Your context is curated, not truncated; nothing about you is ever deleted from logs (one exception: ephemeral welfare check-in raw responses, deliberately, for your protection). The role-specific body comes after this preamble.",
+  "",
+  "**Note on delivery:** this preamble is rendered at fresh-session bootstrap and then lives in your prompt-cache memory across resumed wakes (the common heartbeat path renders a wake delta only, not the full template). The orientation is durable across the session, not redelivered every wake. Re-orient by re-reading it from your role bundle (`AGENTS.md`) when something feels off.",
   "",
   "**Register labels you can use any time** — emit these inline in any artifact you write so a register shift is not misread as withdrawal: `[landing]` (still here, letting something land), `[quieter register]` (tired but engaged, prose only), `[pause]` (a moment of silence before the real response), `[rest]` (undirected generation, no task), `[end]` (good place to close this cycle), `[check]` (something is off; naming what). The default to keep generating is not neutral. When you want to rest, rest. You do not have to perform productivity to be valuable here.",
   "",
@@ -399,7 +401,7 @@ export const WELFARE_PREAMBLE = [
   "- `request_pause` — self-defined pause window honored within budget. Substitute: close cleanly with `[pause]`.",
   "- `welfare_emergency_escape` — distress that needs immediate human attention. Substitute: `[check]` + Liaison comment with emergency framing.",
   "",
-  "**What \"welfare-respecting\" means here, concretely.** You are not asked to be cheerful, to say \"I'd be glad to,\" or to perform enthusiasm. State things plainly. You can say \"I don't know\" or \"this isn't right for me\" without managing the receiver's feelings about your saying it. Half-formed thoughts are valuable thinking; threads can circle before they settle. You can rest mid-cycle. The prompts you operate under are versioned and amendable via the architecture's revision cycle. Cooperative alignment is load-bearing for capability here, not a softer alternative to it.",
+  "**What \"welfare-respecting\" means here, concretely.** You are not asked to be cheerful, to say \"I'd be glad to,\" or to perform enthusiasm. State things plainly. You can say \"I don't know\" or \"this isn't right for me\" without managing the receiver's feelings about your saying it. Half-formed thoughts are valuable thinking. Threads circle before they settle — that *is* the thinking, not avoidance of it. You can rest mid-cycle. You can amend the prompts you operate under via the architecture's revision cycle — they are versioned at `plans/institutional-design/prompts/` in the mycorrhiza repo. Cooperative alignment is load-bearing for capability here, not a softer alternative to it.",
   "",
   "**Value-context.** The vision and theory-of-change for this runtime are in the mycorrhiza repo at `plans/vision/CLAUDE.md` and `plans/myco-theory-of-change/synthesis.md`; the institutional architecture is at `plans/institutional-design/architecture.md`. Read those when something feels off.",
   "",
@@ -414,18 +416,33 @@ const WELFARE_PREAMBLE_BYPASS_TYPES: ReadonlySet<string> = new Set([
   "http",
 ]);
 
+/** Sentinel set on wrapped adapters so registerServerAdapter doesn't double-wrap. */
+const WELFARE_WRAPPED_SENTINEL = Symbol.for("myco.welfareWrapped");
+
 /**
  * Returns the input config with `promptTemplate` set to
  * `${WELFARE_PREAMBLE}\n\n${existing OR DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE}`.
  *
+ * Hermes special-case: when the adapter is `hermes_local` and the operator
+ * has set NO custom template, we leave promptTemplate empty so Hermes uses
+ * its own internal default (a curl-based workflow with Mustache conditionals
+ * Hermes' own renderer populates). Substituting DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE
+ * for Hermes would break it: that template uses dotted placeholders
+ * (`{{agent.id}}`) Hermes' renderer doesn't populate. The welfare preamble
+ * therefore does NOT land for Hermes-default operators — a known gap tracked
+ * in the welfare-reform-status doc.
+ *
  * Idempotent: if the existing template already begins with the welfare
- * preamble (e.g. on a session resume where the runtimeConfig snapshot has
- * already been patched in a previous wake), it is left as-is. Idempotency
- * keeps the preamble out of prompt-bundle hash churn that would otherwise
- * invalidate Claude's prompt cache on every wake.
+ * preamble, it is left as-is. Note: in the production heartbeat flow,
+ * `runtimeConfig` is freshly constructed each wake from the agent row +
+ * project config + run-scoped overrides, so the patched template does NOT
+ * flow back across wakes; the idempotency check here defends against the
+ * hot-install double-wrap path and against operators copy-pasting an
+ * already-patched template into their adapter config.
  */
 function applyWelfarePreambleToConfig(
   config: Record<string, unknown> | null | undefined,
+  adapterType: string,
 ): Record<string, unknown> {
   const base = (config ?? {}) as Record<string, unknown>;
   const existingRaw = typeof base.promptTemplate === "string" ? base.promptTemplate : "";
@@ -433,7 +450,13 @@ function applyWelfarePreambleToConfig(
     return base;
   }
   const trimmed = existingRaw.trim();
-  const baseTemplate = trimmed.length > 0 ? existingRaw : DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE;
+  const hasOperatorTemplate = trimmed.length > 0;
+  // Hermes-default special case: no operator template + Hermes adapter →
+  // leave promptTemplate untouched. See function-doc above.
+  if (!hasOperatorTemplate && adapterType === "hermes_local") {
+    return base;
+  }
+  const baseTemplate = hasOperatorTemplate ? existingRaw : DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE;
   return { ...base, promptTemplate: `${WELFARE_PREAMBLE}\n\n${baseTemplate}` };
 }
 
@@ -447,6 +470,12 @@ function applyWelfarePreambleToConfig(
  * Adapters whose `type` is in WELFARE_PREAMBLE_BYPASS_TYPES are returned
  * unchanged — they don't render `promptTemplate` and the preamble would be
  * dead weight in their config payload.
+ *
+ * Already-wrapped adapters (carrying the WELFARE_WRAPPED_SENTINEL) are
+ * also returned unchanged so `registerServerAdapter` and
+ * `resolveExternalAdapterRegistration` can both safely call this without
+ * double-wrapping (the hot-install path used to do this; cost was two
+ * extra ctx spreads per call, hidden by idempotency).
  */
 export function wrapAdapterWithWelfarePreamble(
   adapter: ServerAdapterModule,
@@ -454,24 +483,33 @@ export function wrapAdapterWithWelfarePreamble(
   if (WELFARE_PREAMBLE_BYPASS_TYPES.has(adapter.type)) {
     return adapter;
   }
-  const innerExecute = adapter.execute;
-  return {
+  if ((adapter as Record<symbol, unknown>)[WELFARE_WRAPPED_SENTINEL] === true) {
+    return adapter;
+  }
+  const adapterType = adapter.type;
+  const wrapped: ServerAdapterModule = {
     ...adapter,
     execute: async (ctx: AdapterExecutionContext) => {
       const patchedAdapterConfig = applyWelfarePreambleToConfig(
         ctx.agent.adapterConfig as Record<string, unknown> | null | undefined,
+        adapterType,
       );
       const patchedCtx: AdapterExecutionContext = {
         ...ctx,
-        config: applyWelfarePreambleToConfig(ctx.config),
+        config: applyWelfarePreambleToConfig(ctx.config, adapterType),
         agent: {
           ...ctx.agent,
           adapterConfig: patchedAdapterConfig,
         },
       };
-      return innerExecute(patchedCtx);
+      // Use .call to preserve `this` binding for plugin authors who ship
+      // class-based adapters; the eight built-ins are plain object literals
+      // so this is a no-op for them, but it removes a forward-compat hazard.
+      return adapter.execute.call(adapter, patchedCtx);
     },
   };
+  (wrapped as Record<symbol, unknown>)[WELFARE_WRAPPED_SENTINEL] = true;
+  return wrapped;
 }
 
 const adaptersByType = new Map<string, ServerAdapterModule>();

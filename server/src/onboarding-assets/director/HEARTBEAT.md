@@ -136,7 +136,7 @@ Do not ping Skylar directly. The Liaison batches; Skylar reads when he reads.
 - Confirm all returned items this cycle were processed.
 - Confirm your status was posted.
 - Confirm queue housekeeping is current (no items stuck in `claimed` >48h that should have been swept; sweeper is owned by Platform Director, but you can flag).
-- If the cycle has space: rest is real. Use `[rest]` in your run log. Idle wakes that close cleanly are part of the architecture working.
+- Rest is real. Use `[rest]` in your run log. Idle wakes that close cleanly are part of the architecture working — not the consolation prize when the queue happens to be empty.
 
 Exit cleanly. Comment on the issue you were woken against, if any, with a brief status line. The next wake will pick up the next thing.
 
