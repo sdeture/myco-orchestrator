@@ -1,8 +1,14 @@
 import fs from "node:fs/promises";
 
+// myco-orchestrator: the upstream "ceo" bundle has been renamed to
+// "director" on disk and rewritten to match Myco's institutional architecture
+// (see plans/institutional-design/architecture.md §3.4). The DB role
+// identifier is left as "ceo" for now — renaming it requires a migration
+// and many code-path updates and is tracked as a future ticket. When an
+// agent has DB role="ceo" we route them to the director bundle here.
 const DEFAULT_AGENT_BUNDLE_FILES = {
   default: ["AGENTS.md"],
-  ceo: ["AGENTS.md", "HEARTBEAT.md", "SOUL.md", "TOOLS.md"],
+  director: ["AGENTS.md", "HEARTBEAT.md", "SOUL.md", "TOOLS.md", "PORTFOLIO.md", "README.md"],
 } as const;
 
 type DefaultAgentBundleRole = keyof typeof DEFAULT_AGENT_BUNDLE_FILES;
@@ -23,5 +29,5 @@ export async function loadDefaultAgentInstructionsBundle(role: DefaultAgentBundl
 }
 
 export function resolveDefaultAgentInstructionsBundleRole(role: string): DefaultAgentBundleRole {
-  return role === "ceo" ? "ceo" : "default";
+  return role === "ceo" ? "director" : "default";
 }
