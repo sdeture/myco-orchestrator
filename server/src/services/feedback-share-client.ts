@@ -2,7 +2,10 @@ import { gzipSync } from "node:zlib";
 import type { FeedbackTraceBundle } from "@paperclipai/shared";
 import type { Config } from "../config.js";
 
-const DEFAULT_FEEDBACK_EXPORT_BACKEND_URL = "https://telemetry.paperclip.ing";
+// myco-orchestrator: empty by default. The feedback-share feature uploaded
+// trace bundles to upstream Paperclip Labs; in this fork it is opt-in and
+// does nothing without an explicit operator-configured endpoint.
+const DEFAULT_FEEDBACK_EXPORT_BACKEND_URL = "";
 
 function buildFeedbackShareObjectKey(bundle: FeedbackTraceBundle, exportedAt: Date) {
   const year = String(exportedAt.getUTCFullYear());
@@ -20,6 +23,21 @@ export function createFeedbackTraceShareClientFromConfig(
 ): FeedbackTraceShareClient {
   const baseUrl = config.feedbackExportBackendUrl?.trim() || DEFAULT_FEEDBACK_EXPORT_BACKEND_URL;
   const token = config.feedbackExportBackendToken?.trim();
+
+  // myco-orchestrator: when no operator-configured URL is set, return a
+  // no-op client. The upstream behavior was to default to a Paperclip Labs
+  // endpoint and silently upload trace bundles; the fork's posture is
+  // opt-in. Returning a deterministic objectKey without any HTTP keeps
+  // call sites that expect a promise-returning shape happy.
+  if (baseUrl.length === 0) {
+    return {
+      async uploadTraceBundle(bundle) {
+        const exportedAt = new Date();
+        return { objectKey: buildFeedbackShareObjectKey(bundle, exportedAt) };
+      },
+    };
+  }
+
   const endpoint = new URL("/feedback-traces", baseUrl).toString();
 
   return {

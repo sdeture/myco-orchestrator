@@ -2,12 +2,13 @@
 
 <!--
   Required. Trace your reasoning from the top of the project down to this
-  specific change. Start with what Paperclip is, then narrow through the
-  subsystem, the problem, and why this PR exists. Use blockquote style.
-  Aim for 5–8 steps. See CONTRIBUTING.md for full examples.
+  specific change. Start with what Myco Orchestrator is, then narrow
+  through the subsystem, the problem, and why this PR exists. Use
+  blockquote style. Aim for 5–8 steps. See CONTRIBUTING.md for full
+  examples.
 -->
 
-> - Paperclip orchestrates AI agents for zero-human companies
+> - Myco Orchestrator is the welfare-aware build-team control plane for Myco
 > - [Which subsystem or capability is involved]
 > - [What problem or gap exists]
 > - [Why it needs to be addressed]
@@ -38,7 +39,7 @@
 
 -
 
-> For core feature work, check [`ROADMAP.md`](ROADMAP.md) first and discuss it in `#dev` before opening the PR. Feature PRs that overlap with planned core work may need to be redirected — check the roadmap first. See `CONTRIBUTING.md`.
+> For core feature work, check [`ROADMAP.md`](ROADMAP.md) and the welfare-reform status doc in the `mycorrhiza` repo first; the fork's roadmap is governed there. Feature PRs that overlap with planned welfare patches may need to be sequenced or redirected. See `CONTRIBUTING.md`.
 
 ## Model Used
 

@@ -54,7 +54,7 @@ async function buildAcpxSkillSnapshot(config: Record<string, unknown>): Promise<
       managed: true,
       state: desired ? "configured" : "available",
       origin: entry.required ? "paperclip_required" : "company_managed",
-      originLabel: entry.required ? "Required by Paperclip" : "Managed by Paperclip",
+      originLabel: entry.required ? "Required by Myco Orchestrator" : "Managed by Myco Orchestrator",
       readOnly: false,
       sourcePath: entry.source,
       targetPath: null,

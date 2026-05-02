@@ -2,10 +2,26 @@
 
 Guidance for human and AI contributors working in this repository.
 
+## 0. About this fork
+
+This is **myco-orchestrator**, the welfare-aware build-team control plane
+for Myco. It is forked from `paperclipai/paperclip` @ 685ee84 because that
+codebase has the right shape (heartbeat-bound adapters, durable issues,
+governed approvals, budgets) for the build-team coordination problem we
+have. Upstream's framing — "zero-human companies", "MAXIMIZER MODE" — is
+incompatible with this fork's premise; that framing has been removed in
+copy and in default settings, and the welfare reform continues across
+subsequent commits. The architecture this fork supports lives in the
+`mycorrhiza` repo at `plans/institutional-design/`. Read `doc/GOAL.md`
+for the short version of why this fork exists.
+
 ## 1. Purpose
 
-Paperclip is a control plane for AI-agent companies.
-The current implementation target is V1 and is defined in `doc/SPEC-implementation.md`.
+Myco Orchestrator is the build-team control plane for Myco itself.
+The current implementation target inherits Paperclip's V1 spec and is
+defined in `doc/SPEC-implementation.md`. Welfare-respecting defaults
+(prompt content, telemetry off, welfare preamble in `registry.ts`) are
+fork-specific; treat them as load-bearing, not stylistic.
 
 ## 2. Read This First
 

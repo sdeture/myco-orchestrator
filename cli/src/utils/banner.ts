@@ -1,20 +1,22 @@
 import pc from "picocolors";
 
-const PAPERCLIP_ART = [
-  "██████╗  █████╗ ██████╗ ███████╗██████╗  ██████╗██╗     ██╗██████╗ ",
-  "██╔══██╗██╔══██╗██╔══██╗██╔════╝██╔══██╗██╔════╝██║     ██║██╔══██╗",
-  "██████╔╝███████║██████╔╝█████╗  ██████╔╝██║     ██║     ██║██████╔╝",
-  "██╔═══╝ ██╔══██║██╔═══╝ ██╔══╝  ██╔══██╗██║     ██║     ██║██╔═══╝ ",
-  "██║     ██║  ██║██║     ███████╗██║  ██║╚██████╗███████╗██║██║     ",
-  "╚═╝     ╚═╝  ╚═╝╚═╝     ╚══════╝╚═╝  ╚═╝ ╚═════╝╚══════╝╚═╝╚═╝     ",
+// ASCII art generated to spell "MYCO". Width is preserved (~ matches the
+// upstream PAPERCLIP banner) so the framing line below lines up unchanged.
+const MYCO_ART = [
+  "███╗   ███╗██╗   ██╗ ██████╗  ██████╗                            ",
+  "████╗ ████║╚██╗ ██╔╝██╔════╝ ██╔═══██╗                           ",
+  "██╔████╔██║ ╚████╔╝ ██║      ██║   ██║                           ",
+  "██║╚██╔╝██║  ╚██╔╝  ██║      ██║   ██║                           ",
+  "██║ ╚═╝ ██║   ██║   ╚██████╗ ╚██████╔╝                           ",
+  "╚═╝     ╚═╝   ╚═╝    ╚═════╝  ╚═════╝                            ",
 ] as const;
 
-const TAGLINE = "Open-source orchestration for zero-human companies";
+const TAGLINE = "Welfare-aware build-team orchestrator for Myco";
 
 export function printPaperclipCliBanner(): void {
   const lines = [
     "",
-    ...PAPERCLIP_ART.map((line) => pc.cyan(line)),
+    ...MYCO_ART.map((line) => pc.cyan(line)),
     pc.blue("  ───────────────────────────────────────────────────────"),
     pc.bold(pc.white(`  ${TAGLINE}`)),
     "",

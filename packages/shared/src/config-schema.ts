@@ -99,9 +99,13 @@ export const secretsConfigSchema = z.object({
   }),
 });
 
+// myco-orchestrator: default telemetry to OFF. The fork does not phone home
+// to upstream Paperclip endpoints (we also empty the default endpoint list
+// in `packages/shared/src/telemetry/client.ts`). Operators who want their
+// own telemetry stack can flip this on explicitly via config.
 export const telemetryConfigSchema = z.object({
-  enabled: z.boolean().default(true),
-}).default({});
+  enabled: z.boolean().default(false),
+}).default({ enabled: false });
 
 export const paperclipConfigSchema = z
   .object({

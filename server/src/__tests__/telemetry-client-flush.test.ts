@@ -76,19 +76,18 @@ describe("TelemetryClient periodic flush", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("falls back to the api gateway ingest url when the default hostname fails", async () => {
-    vi.mocked(fetch)
-      .mockRejectedValueOnce(new TypeError("getaddrinfo ENOTFOUND telemetry.paperclip.ing"))
-      .mockResolvedValueOnce({ ok: true });
-
+  it("does not phone home when no endpoint is configured (myco-orchestrator default)", async () => {
+    // The fork sets DEFAULT_ENDPOINTS to []. When an operator opts in to
+    // telemetry but does not configure an endpoint, the client should
+    // queue events but not POST anywhere — never to upstream Paperclip
+    // Labs endpoints. This regression test guards against an accidental
+    // re-introduction of the upstream defaults.
     const client = makeClient({ endpoint: undefined });
     client.track("install.started");
 
     await client.flush();
 
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe("https://telemetry.paperclip.ing/ingest");
-    expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe("https://rusqrrg391.execute-api.us-east-1.amazonaws.com/ingest");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("startPeriodicFlush is idempotent", () => {

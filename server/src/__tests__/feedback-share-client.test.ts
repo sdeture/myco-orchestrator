@@ -14,13 +14,18 @@ describe("feedback trace share client", () => {
     vi.restoreAllMocks();
   });
 
-  it("defaults to telemetry.paperclip.ing when no backend url is configured", async () => {
+  it("returns a no-op client when no backend url is configured (myco-orchestrator default)", async () => {
+    // Upstream default was https://telemetry.paperclip.ing/feedback-traces.
+    // The fork removes that default; with no operator-configured URL the
+    // factory returns a no-op client that resolves to a deterministic
+    // objectKey without performing any HTTP request. Regression guard
+    // against an accidental re-introduction of the upstream phone-home.
     const client = createFeedbackTraceShareClientFromConfig({
       feedbackExportBackendUrl: undefined,
       feedbackExportBackendToken: undefined,
     });
 
-    await client.uploadTraceBundle({
+    const result = await client.uploadTraceBundle({
       traceId: "trace-1",
       exportId: "export-1",
       companyId: "company-1",
@@ -39,12 +44,9 @@ describe("feedback trace share client", () => {
       files: [],
     });
 
-    expect(fetch).toHaveBeenCalledWith(
-      "https://telemetry.paperclip.ing/feedback-traces",
-      expect.objectContaining({
-        method: "POST",
-      }),
-    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result.objectKey).toContain("feedback-traces/company-1/");
+    expect(result.objectKey.endsWith("/export-1.json")).toBe(true);
   });
 
   it("wraps the feedback trace payload as gzip+base64 json before upload", async () => {

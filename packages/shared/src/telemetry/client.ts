@@ -6,10 +6,11 @@ import type {
   TelemetryState,
 } from "./types.js";
 
-const DEFAULT_ENDPOINTS = [
-  "https://telemetry.paperclip.ing/ingest",
-  "https://rusqrrg391.execute-api.us-east-1.amazonaws.com/ingest",
-] as const;
+// myco-orchestrator: empty by default. The fork does not phone home to
+// upstream Paperclip telemetry endpoints. With telemetry also disabled by
+// default in config-schema.ts, no events are emitted unless an operator
+// both opts in via config AND configures their own ingest endpoint.
+const DEFAULT_ENDPOINTS: readonly string[] = [];
 const BATCH_SIZE = 50;
 const SEND_TIMEOUT_MS = 5_000;
 
