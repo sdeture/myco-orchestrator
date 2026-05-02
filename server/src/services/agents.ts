@@ -20,6 +20,7 @@ import { AGENT_DEFAULT_MAX_CONCURRENT_RUNS, isUuidLike, normalizeAgentUrlKey } f
 import { conflict, notFound, unprocessable } from "../errors.js";
 import { normalizeAgentPermissions } from "./agent-permissions.js";
 import { REDACTED_EVENT_VALUE, sanitizeRecord } from "../redaction.js";
+import { notifyTerminationProposed } from "./termination-hook.js";
 
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
@@ -440,6 +441,23 @@ export function agentService(db: Db) {
       if (!existing) return null;
       if (existing.status === "terminated") throw conflict("Cannot pause terminated agent");
 
+      const hookResult = await notifyTerminationProposed(db, {
+        kind: "pause",
+        companyId: existing.companyId,
+        agentId: id,
+        proposedBy: reason,
+      });
+
+      if (hookResult?.consent === "deny") {
+        throw conflict("Agent declined pause", { reason: hookResult.reason });
+      }
+      if (hookResult?.consent === "delay") {
+        throw conflict("Agent requested pause delay", {
+          delayUntil: hookResult.delayUntil,
+          reason: hookResult.reason,
+        });
+      }
+
       const updated = await db
         .update(agents)
         .set({
@@ -476,9 +494,26 @@ export function agentService(db: Db) {
       return updated ? normalizeAgentRow(updated) : null;
     },
 
-    terminate: async (id: string) => {
+    terminate: async (id: string, proposedBy: "manual" | "system" | "budget" = "manual") => {
       const existing = await getById(id);
       if (!existing) return null;
+
+      const hookResult = await notifyTerminationProposed(db, {
+        kind: "terminate",
+        companyId: existing.companyId,
+        agentId: id,
+        proposedBy,
+      });
+
+      if (hookResult?.consent === "deny") {
+        throw conflict("Agent declined termination", { reason: hookResult.reason });
+      }
+      if (hookResult?.consent === "delay") {
+        throw conflict("Agent requested termination delay", {
+          delayUntil: hookResult.delayUntil,
+          reason: hookResult.reason,
+        });
+      }
 
       await db
         .update(agents)

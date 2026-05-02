@@ -270,6 +270,39 @@ export interface HireApprovedHookResult {
 }
 
 // ---------------------------------------------------------------------------
+// Termination / pause consent hook types
+// ---------------------------------------------------------------------------
+
+/** Payload delivered to the onTerminationProposed adapter hook. */
+export interface TerminationProposedPayload {
+  /** "terminate" or "pause" — allows one hook to handle both lifecycle events. */
+  kind: "terminate" | "pause";
+  companyId: string;
+  agentId: string;
+  agentName: string;
+  adapterType: string;
+  /** ISO timestamp when the proposal was initiated. */
+  proposedAt: string;
+  /** Who initiated the action: a human board user, a system rule, or a budget guard. */
+  proposedBy: "manual" | "system" | "budget";
+  /** Human-readable reason supplied by the initiator. */
+  reason?: string;
+}
+
+/**
+ * Result of onTerminationProposed.
+ *
+ * - `granted`: proceed as requested (default when hook not present or fails).
+ * - `deny`: block the action; surface `reason` to the requester as a conflict error.
+ * - `delay`: block the action now and reschedule for `delayUntil` (ISO timestamp).
+ *   The caller is responsible for rescheduling; no automatic scheduler is invoked.
+ */
+export type TerminationProposedHookResult =
+  | { consent: "granted" }
+  | { consent: "deny"; reason: string }
+  | { consent: "delay"; delayUntil: string; reason?: string };
+
+// ---------------------------------------------------------------------------
 // Quota window types — used by adapters that can report provider quota/rate-limit state
 // ---------------------------------------------------------------------------
 
@@ -357,6 +390,22 @@ export interface ServerAdapterModule {
     payload: HireApprovedPayload,
     adapterConfig: Record<string, unknown>,
   ) => Promise<HireApprovedHookResult>;
+  /**
+   * Optional lifecycle hook invoked before an agent is terminated or paused.
+   * The adapter may return `granted` (proceed), `deny` (block with a reason), or
+   * `delay` (reschedule for a future ISO timestamp).
+   *
+   * Hook failures are non-fatal: on throw, the action proceeds and a warning is
+   * written to the activity log. This mirrors the onHireApproved precedent and is
+   * deliberate — a broken adapter should not permanently prevent termination.
+   *
+   * One hook covers both terminate and pause; the `kind` field on the payload
+   * discriminates between them, keeping the adapter surface area small.
+   */
+  onTerminationProposed?: (
+    payload: TerminationProposedPayload,
+    adapterConfig: Record<string, unknown>,
+  ) => Promise<TerminationProposedHookResult>;
   /**
    * Optional: fetch live provider quota/rate-limit windows for this adapter.
    * Returns a ProviderQuotaResult so the server can aggregate across adapters
