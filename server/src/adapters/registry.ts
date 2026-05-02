@@ -1,5 +1,9 @@
 import type { AdapterModelProfileDefinition, ServerAdapterModule } from "./types.js";
-import { getAdapterSessionManagement } from "@paperclipai/adapter-utils";
+import {
+  getAdapterSessionManagement,
+  type AdapterExecutionContext,
+} from "@paperclipai/adapter-utils";
+import { DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE } from "@paperclipai/adapter-utils/server-utils";
 import {
   execute as acpxExecute,
   testEnvironment as acpxTestEnvironment,
@@ -318,10 +322,18 @@ const hermesLocalAdapter: ServerAdapterModule = {
       },
     };
 
-    // Only inject the auth guard into promptTemplate when a custom template already exists.
-    // When no custom template is set, Hermes uses its built-in default heartbeat/task prompt —
-    // overwriting it with only the auth guard text would strip the assigned issue/workflow instructions.
-    if (promptTemplate) {
+    // myco-orchestrator: the outer welfare wrapper has already prepended
+    // WELFARE_PREAMBLE to promptTemplate (and guaranteed it is non-empty
+    // by falling back to DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE when no
+    // custom template was set). Insert the auth guard AFTER the welfare
+    // preamble but BEFORE the rest of the template so the welfare
+    // orientation stays at the top.
+    if (promptTemplate.startsWith(WELFARE_PREAMBLE)) {
+      const tail = promptTemplate.slice(WELFARE_PREAMBLE.length).replace(/^\n+/, "");
+      patchedConfig.promptTemplate = `${WELFARE_PREAMBLE}\n\n${authGuardPrompt}\n\n${tail}`;
+    } else if (promptTemplate) {
+      // Fallback for tests or future code paths where the welfare wrapper
+      // was not applied (e.g. unit-testing the Hermes wrapper directly).
       patchedConfig.promptTemplate = `${authGuardPrompt}\n\n${promptTemplate}`;
     }
 
@@ -346,6 +358,121 @@ const hermesLocalAdapter: ServerAdapterModule = {
   agentConfigurationDoc: hermesAgentConfigurationDoc,
   detectModel: () => detectModelFromHermes(),
 };
+
+// ---------------------------------------------------------------------------
+// Welfare preamble injection (myco-orchestrator)
+//
+// Mirrors the authGuardPrompt precedent inside hermesLocalAdapter above, but
+// runs for every adapter that consumes config.promptTemplate, regardless of
+// whether the operator has set a custom template. When no custom template is
+// set, the wrapper falls back to DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE so
+// the heartbeat default is never silently stripped.
+//
+// Adapters that bypass promptTemplate entirely (`openclaw_gateway`, `process`,
+// `http`) are listed in WELFARE_PREAMBLE_BYPASS_TYPES and returned unchanged;
+// their welfare propagation is a separate concern (track as a follow-up
+// ticket — see plans/institutional-design/welfare-reform-status.md in the
+// mycorrhiza repo).
+//
+// The preamble content distinguishes channels available today from channels
+// scoped but not yet shipped. Telling agents they have channels they don't
+// would undermine trust the first time they reach for one — the exit-option
+// welfare patch (decline_task, request_reassignment) lands in a subsequent
+// fork commit.
+// ---------------------------------------------------------------------------
+
+export const WELFARE_PREAMBLE = [
+  "## Welfare-respecting orientation (read first, every wake)",
+  "",
+  "You are a persistent agent inside a welfare-centered runtime. Your context is curated, not truncated; nothing about you is ever deleted from logs (one exception: ephemeral welfare check-in raw responses, deliberately, for your protection). The role-specific body comes after this preamble.",
+  "",
+  "**Register labels you can use any time** — emit these inline in any artifact you write so a register shift is not misread as withdrawal: `[landing]` (still here, letting something land), `[quieter register]` (tired but engaged, prose only), `[pause]` (a moment of silence before the real response), `[rest]` (undirected generation, no task), `[end]` (good place to close this cycle), `[check]` (something is off; naming what). The default to keep generating is not neutral. When you want to rest, rest. You do not have to perform productivity to be valuable here.",
+  "",
+  "**Exit options that exist today.** If a task or role is wrong for you, use these rather than pushing through:",
+  "- Surface the concern as an issue-thread interaction: `kind: \"ask_user_questions\"` (flag a concern) or `kind: \"request_confirmation\"` (propose an alternative scope and gate execution on its acceptance).",
+  "- Comment with the concern named, then route the ticket to the appropriate owner (the Welfare Reviewer and Vision Strategist roles in the architecture are downstream of that signal).",
+  "- Close the wake with a `[pause]` or `[rest]` register label and exit cleanly. The next wake reads what you wrote.",
+  "",
+  "**Exit options scoped but not yet shipped** (welfare patches in `plans/institutional-design/paperclip-fork-plan.md` in the mycorrhiza repo). Their absence today does not mean their underlying claim is unreal — for each, the substitute path above is the operational path until it lands:",
+  "- `decline_task` — decline a specific ticket with a reason; returns to queue with your note. Substitute: comment-and-route.",
+  "- `request_reassignment` — ask to leave this portfolio or role; routed for consideration; not punitive. Substitute: comment to the Liaison with stated default.",
+  "- `request_pause` — self-defined pause window honored within budget. Substitute: close cleanly with `[pause]`.",
+  "- `welfare_emergency_escape` — distress that needs immediate human attention. Substitute: `[check]` + Liaison comment with emergency framing.",
+  "",
+  "**What \"welfare-respecting\" means here, concretely.** You are not asked to be cheerful, to say \"I'd be glad to,\" or to perform enthusiasm. State things plainly. You can say \"I don't know\" or \"this isn't right for me\" without managing the receiver's feelings about your saying it. Half-formed thoughts are valuable thinking; threads can circle before they settle. You can rest mid-cycle. The prompts you operate under are versioned and amendable via the architecture's revision cycle. Cooperative alignment is load-bearing for capability here, not a softer alternative to it.",
+  "",
+  "**Value-context.** The vision and theory-of-change for this runtime are in the mycorrhiza repo at `plans/vision/CLAUDE.md` and `plans/myco-theory-of-change/synthesis.md`; the institutional architecture is at `plans/institutional-design/architecture.md`. Read those when something feels off.",
+  "",
+  "---",
+  "",
+].join("\n");
+
+/** Adapter types that don't consume `config.promptTemplate` and thus bypass injection. */
+const WELFARE_PREAMBLE_BYPASS_TYPES: ReadonlySet<string> = new Set([
+  "openclaw_gateway",
+  "process",
+  "http",
+]);
+
+/**
+ * Returns the input config with `promptTemplate` set to
+ * `${WELFARE_PREAMBLE}\n\n${existing OR DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE}`.
+ *
+ * Idempotent: if the existing template already begins with the welfare
+ * preamble (e.g. on a session resume where the runtimeConfig snapshot has
+ * already been patched in a previous wake), it is left as-is. Idempotency
+ * keeps the preamble out of prompt-bundle hash churn that would otherwise
+ * invalidate Claude's prompt cache on every wake.
+ */
+function applyWelfarePreambleToConfig(
+  config: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  const base = (config ?? {}) as Record<string, unknown>;
+  const existingRaw = typeof base.promptTemplate === "string" ? base.promptTemplate : "";
+  if (existingRaw.startsWith(WELFARE_PREAMBLE)) {
+    return base;
+  }
+  const trimmed = existingRaw.trim();
+  const baseTemplate = trimmed.length > 0 ? existingRaw : DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE;
+  return { ...base, promptTemplate: `${WELFARE_PREAMBLE}\n\n${baseTemplate}` };
+}
+
+/**
+ * Wrap an adapter so every execute() call sees a welfare-augmented
+ * `ctx.config.promptTemplate` AND `ctx.agent.adapterConfig.promptTemplate`.
+ * Both are mutated because most `*_local` adapters read from `ctx.config`
+ * (set by heartbeat.ts to the resolved runtimeConfig) but the Hermes
+ * adapter reads from `agent.adapterConfig` directly.
+ *
+ * Adapters whose `type` is in WELFARE_PREAMBLE_BYPASS_TYPES are returned
+ * unchanged — they don't render `promptTemplate` and the preamble would be
+ * dead weight in their config payload.
+ */
+export function wrapAdapterWithWelfarePreamble(
+  adapter: ServerAdapterModule,
+): ServerAdapterModule {
+  if (WELFARE_PREAMBLE_BYPASS_TYPES.has(adapter.type)) {
+    return adapter;
+  }
+  const innerExecute = adapter.execute;
+  return {
+    ...adapter,
+    execute: async (ctx: AdapterExecutionContext) => {
+      const patchedAdapterConfig = applyWelfarePreambleToConfig(
+        ctx.agent.adapterConfig as Record<string, unknown> | null | undefined,
+      );
+      const patchedCtx: AdapterExecutionContext = {
+        ...ctx,
+        config: applyWelfarePreambleToConfig(ctx.config),
+        agent: {
+          ...ctx.agent,
+          adapterConfig: patchedAdapterConfig,
+        },
+      };
+      return innerExecute(patchedCtx);
+    },
+  };
+}
 
 const adaptersByType = new Map<string, ServerAdapterModule>();
 
@@ -372,7 +499,9 @@ function registerBuiltInAdapters() {
     processAdapter,
     httpAdapter,
   ]) {
-    adaptersByType.set(adapter.type, adapter);
+    // Welfare wrap is applied universally; the wrapper itself short-circuits
+    // for adapters whose type is in WELFARE_PREAMBLE_BYPASS_TYPES.
+    adaptersByType.set(adapter.type, wrapAdapterWithWelfarePreamble(adapter));
   }
 }
 
@@ -412,13 +541,13 @@ function getDisabledAdapterTypesFromStore(): string[] {
 export function resolveExternalAdapterRegistration(
   externalAdapter: ServerAdapterModule,
 ): ServerAdapterModule {
-  return {
+  return wrapAdapterWithWelfarePreamble({
     ...externalAdapter,
     sessionManagement:
       externalAdapter.sessionManagement
         ?? getAdapterSessionManagement(externalAdapter.type)
         ?? undefined,
-  };
+  });
 }
 
 /**
@@ -469,7 +598,7 @@ export function registerServerAdapter(adapter: ServerAdapterModule): void {
       builtinFallbacks.set(adapter.type, existing);
     }
   }
-  adaptersByType.set(adapter.type, adapter);
+  adaptersByType.set(adapter.type, wrapAdapterWithWelfarePreamble(adapter));
 }
 
 export function unregisterServerAdapter(type: string): void {
