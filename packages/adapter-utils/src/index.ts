@@ -24,6 +24,8 @@ export type {
   AdapterModelProfileDefinition,
   HireApprovedPayload,
   HireApprovedHookResult,
+  TerminationProposedPayload,
+  TerminationProposedHookResult,
   ConfigFieldOption,
   ConfigFieldSchema,
   AdapterConfigSchema,
